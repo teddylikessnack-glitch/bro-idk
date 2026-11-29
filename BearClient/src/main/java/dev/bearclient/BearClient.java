@@ -16,14 +16,14 @@ import net.minecraft.util.Mth;
 public class BearClient implements ClientModInitializer {
     public static final String MOD_ID = "bearclient";
     public static final String NAME = "Bear Client";
-    public static final String VERSION = "1.3.0";
+    public static final String VERSION = "1.4.0";
     public static final String MC_VERSION = "26.3";
 
     private static final float[] FRAMES = new float[120];
     private static int frameIdx;
     private static long lastNanos;
 
-    private static KeyMapping menuKey, mapKey;
+    private static KeyMapping menuKey, mapKey, hudKey;
 
     @Override
     public void onInitializeClient() {
@@ -34,6 +34,9 @@ public class BearClient implements ClientModInitializer {
                 "key.bearclient.menu", InputConstants.Type.KEYBOARD, InputConstants.KEY_RSHIFT, category));
         mapKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.bearclient.map", InputConstants.Type.KEYBOARD, InputConstants.KEY_M, category));
+
+        hudKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.bearclient.hud", InputConstants.Type.KEYBOARD, InputConstants.KEY_H, category));
 
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
                 Identifier.fromNamespaceAndPath(MOD_ID, "hud"), HudRenderer::extract);
@@ -46,7 +49,11 @@ public class BearClient implements ClientModInitializer {
             while (mapKey.consumeClick()) {
                 if (mc.gui.screen() == null && mc.level != null) G.open(new WorldMapScreen(null));
             }
+            while (hudKey.consumeClick()) {
+                if (mc.gui.screen() == null && mc.level != null) G.open(new HudEditorScreen(null));
+            }
             WorldMapData.tick(mc);
+            RadarData.tick(mc);
             ModuleManager.tick(mc);
         });
 

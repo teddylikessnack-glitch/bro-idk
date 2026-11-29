@@ -189,13 +189,33 @@ public final class Modules {
             }
         }.at(Corner.TOP_LEFT));
 
+        add(new Module("CPS", Category.DEBUG, "Clicks per second: left | right.") {
+            private final java.util.ArrayDeque<Long> leftClicks = new java.util.ArrayDeque<>();
+            private final java.util.ArrayDeque<Long> rightClicks = new java.util.ArrayDeque<>();
+            private boolean prevL, prevR;
+
+            @Override public void onTick(Minecraft mc) {
+                long now = System.currentTimeMillis();
+                boolean l = mc.options.keyAttack.isDown(), r = mc.options.keyUse.isDown();
+                if (l && !prevL) leftClicks.add(now);
+                if (r && !prevR) rightClicks.add(now);
+                prevL = l; prevR = r;
+                while (!leftClicks.isEmpty() && now - leftClicks.peekFirst() > 1000) leftClicks.pollFirst();
+                while (!rightClicks.isEmpty() && now - rightClicks.peekFirst() > 1000) rightClicks.pollFirst();
+            }
+
+            @Override public List<String> buildLines(Minecraft mc) {
+                return List.of("CPS: " + leftClicks.size() + " | " + rightClicks.size());
+            }
+        }.at(Corner.TOP_LEFT));
+
         add(new Module("Memory Usage", Category.DEBUG, "Used / max Java heap memory.") {
             @Override public List<String> buildLines(Minecraft mc) {
                 Runtime rt = Runtime.getRuntime();
                 long used = (rt.totalMemory() - rt.freeMemory()) >> 20, max = rt.maxMemory() >> 20;
                 return List.of("Mem: " + used + " / " + max + " MB");
             }
-        }.at(Corner.TOP_LEFT));
+        }.at(Corner.BOTTOM_RIGHT));
 
         add(new Module("Ping", Category.DEBUG, "Latency to the server.") {
             @Override public List<String> buildLines(Minecraft mc) {
@@ -204,7 +224,7 @@ public final class Modules {
                 PlayerInfo info = conn.getPlayerInfo(mc.player.getUUID());
                 return List.of(info == null ? "Ping: -" : "Ping: " + info.getLatency() + " ms");
             }
-        }.at(Corner.TOP_LEFT));
+        }.at(Corner.BOTTOM_RIGHT));
 
         add(new Module("World Info", Category.DEBUG, "Entities, light level and dimension.") {
             @Override public List<String> buildLines(Minecraft mc) {
@@ -216,7 +236,7 @@ public final class Modules {
                         "Light: " + mc.level.getMaxLocalRawBrightness(p),
                         "Dim: " + G.shortKey(mc.level.dimension()));
             }
-        }.at(Corner.TOP_LEFT));
+        }.at(Corner.BOTTOM_RIGHT));
 
         add(new Module("Speed", Category.DEBUG, "Horizontal speed in blocks per second.") {
             private Vec3 last;
@@ -232,7 +252,7 @@ public final class Modules {
             @Override public List<String> buildLines(Minecraft mc) {
                 return List.of(String.format("Speed: %.2f b/s", speed));
             }
-        }.at(Corner.TOP_LEFT));
+        }.at(Corner.BOTTOM_RIGHT));
 
         add(new Module("Frametime Graph", Category.DEBUG, "Bar graph of the last 120 frames (green = 60+ FPS).") {
             @Override public void renderOverlay(GuiGraphicsExtractor g, Minecraft mc, int w, int h) {
@@ -254,19 +274,21 @@ public final class Modules {
             @Override public List<String> buildLines(Minecraft mc) {
                 return List.of(LocalTime.now().format(CLOCK));
             }
-        }.at(Corner.TOP_LEFT));
+        }.at(Corner.BOTTOM_RIGHT));
 
         add(new Module("Keystrokes", Category.CUSTOMIZATION, "WASD and space display.") {
             @Override public void renderOverlay(GuiGraphicsExtractor g, Minecraft mc, int w, int h) {
                 Font f = mc.font;
                 int x = placed ? Mth.clamp(px, 0, Math.max(0, w - 64)) : 6;
-                int y = placed ? Mth.clamp(py, 0, Math.max(0, h - 64)) : h / 2 - 30;
-                remember(x, y, 64, 64);
+                int y = placed ? Mth.clamp(py, 0, Math.max(0, h - 86)) : h / 2 - 30;
+                remember(x, y, 64, 86);
                 drawKey(g, f, "W", mc.options.keyUp, x + 22, y, 20);
                 drawKey(g, f, "A", mc.options.keyLeft, x, y + 22, 20);
                 drawKey(g, f, "S", mc.options.keyDown, x + 22, y + 22, 20);
                 drawKey(g, f, "D", mc.options.keyRight, x + 44, y + 22, 20);
                 drawKey(g, f, "SPACE", mc.options.keyJump, x, y + 44, 64);
+                drawKey(g, f, "LMB", mc.options.keyAttack, x, y + 66, 31);
+                drawKey(g, f, "RMB", mc.options.keyUse, x + 33, y + 66, 31);
             }
         }.movable());
 
@@ -275,7 +297,9 @@ public final class Modules {
                     EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
 
             @Override public void renderOverlay(GuiGraphicsExtractor g, Minecraft mc, int w, int h) {
-                int x = w / 2 - 91 - 24, y = h - 96;
+                int x = placed ? Mth.clamp(px, 0, Math.max(0, w - 16)) : w / 2 - 91 - 24;
+                int y = placed ? Mth.clamp(py, 0, Math.max(0, h - 72)) : h - 96;
+                remember(x, y, 16, 72);
                 for (EquipmentSlot slot : slots) {
                     ItemStack s = mc.player.getItemBySlot(slot);
                     if (!s.isEmpty()) {
@@ -285,98 +309,65 @@ public final class Modules {
                     y += 18;
                 }
             }
-        });
+        }.movable());
 
         ModuleManager.rainbow = new Module("Rainbow Accent", Category.CUSTOMIZATION,
                 "Animates the HUD accent color through the rainbow.") {};
         add(ModuleManager.rainbow);
 
-        ModuleManager.safeMode = new Module("Server-Safe Mode", Category.CUSTOMIZATION,
+        ModuleManager.safeMode = new Module("Server-Safe Mode", Category.OVERLAY,
                 "Hides Radar, Minimap and World Map. Turn on for servers that ban map or radar mods.") {};
         add(ModuleManager.safeMode);
 
         // ===================== OVERLAY =====================
         add(new Module("Minimap", Category.OVERLAY, "Top-down map of explored terrain. Press M for the full world map.") {
+            private final MapRenderer map = new MapRenderer();
+
             @Override public void renderOverlay(GuiGraphicsExtractor g, Minecraft mc, int w, int h) {
                 if (ModuleManager.safe()) return;
-                int cols = 48, rows = 48, cell = 2, bpc = 2;
-                int size = cols * cell;
-                int x = posX(w, size), y = posY(h, size);
-                remember(x, y, size, size);
+                int cols = 96, rows = 96, cell = 1, bpc = 1; // every block is sampled
+                int x = posX(w, cols), y = posY(h, rows);
+                remember(x, y, cols, rows);
                 int accent = BearClient.accent();
 
-                G.fill(g, x - 2, y - 2, x + size + 2, y + size + 2, accent);
-                G.fill(g, x, y, x + size, y + size, 0xFF0B0D14);
-                WorldMapData.draw(g, x, y, cols, rows, cell, mc.player.getX(), mc.player.getZ(), bpc);
+                G.fill(g, x - 2, y - 2, x + cols + 2, y + rows + 2, accent);
+                G.fill(g, x, y, x + cols, y + rows, 0xFF0B0D14);
+                map.draw(g, x, y, cols, rows, cell, mc.player.getX(), mc.player.getZ(), bpc);
+
+                if (ModuleManager.radarOn()) {
+                    double bx0 = Math.floor(mc.player.getX()) - (cols / 2) * bpc;
+                    double bz0 = Math.floor(mc.player.getZ()) - (rows / 2) * bpc;
+                    RadarData.drawDots(g, mc.font, x, y, cols, rows, bx0, bz0, bpc, cell, false, -1000, -1000);
+                }
 
                 // player marker (north is up): center dot + a short pointer in the facing direction
-                int px = x + size / 2, py = y + size / 2;
+                int px = x + cols / 2, py = y + rows / 2;
                 double yaw = Math.toRadians(mc.player.getYRot());
                 int tx = px + (int) (-Math.sin(yaw) * 7), ty = py + (int) (Math.cos(yaw) * 7);
                 G.fill(g, px - 2, py - 2, px + 3, py + 3, 0xFF000000);
                 G.fill(g, px - 1, py - 1, px + 2, py + 2, 0xFFFFFFFF);
                 G.fill(g, tx - 1, ty - 1, tx + 2, ty + 2, accent);
-                G.text(g, mc.font, "N", x + size / 2 - 2, y + 2, 0xFFFFFFFF);
+                G.text(g, mc.font, "N", x + cols / 2 - 2, y + 2, 0xFFFFFFFF);
             }
         }.at(Corner.TOP_RIGHT));
 
-        add(new Module("Radar", Category.OVERLAY, "Nearby entities (red hostile, green passive, white players).") {
-            private final List<LivingEntity> near = new ArrayList<>();
-            private final double range = 32;
-
-            @Override public void onTick(Minecraft mc) {
-                if (mc.player == null || mc.level == null || mc.player.tickCount % 5 != 0) return;
-                near.clear();
-                double r2 = range * range;
-                for (Entity e : mc.level.entitiesForRendering()) {
-                    if (e instanceof LivingEntity le && e != mc.player && !le.isInvisible()
-                            && le.distanceToSqr(mc.player) <= r2) {
-                        near.add(le);
-                        if (near.size() >= 80) break;
-                    }
-                }
-            }
-
-            @Override public void onDisable(Minecraft mc) { near.clear(); }
-
-            @Override public void renderOverlay(GuiGraphicsExtractor g, Minecraft mc, int w, int h) {
-                if (ModuleManager.safe()) return;
-                int size = 90, accent = BearClient.accent();
-                int x = posX(w, size), y = posY(h, size);
-                remember(x, y, size, size);
-                G.fill(g, x, y, x + size, y + size, 0x90000000);
-                G.fill(g, x, y, x + size, y + 1, accent);
-                G.fill(g, x, y + size - 1, x + size, y + size, accent);
-                G.fill(g, x, y, x + 1, y + size, accent);
-                G.fill(g, x + size - 1, y, x + size, y + size, accent);
-
-                double cx = x + size / 2.0, cy = y + size / 2.0;
-                double yaw = Math.toRadians(mc.player.getYRot());
-                double cos = Math.cos(yaw), sin = Math.sin(yaw);
-                double scale = (size / 2.0 - 3) / range;
-                for (LivingEntity e : near) {
-                    double dx = e.getX() - mc.player.getX(), dz = e.getZ() - mc.player.getZ();
-                    double right = -dx * cos - dz * sin;
-                    double fwd = -dx * sin + dz * cos;
-                    int sx = (int) (cx + right * scale), sy = (int) (cy - fwd * scale);
-                    if (sx < x + 2 || sx > x + size - 3 || sy < y + 2 || sy > y + size - 3) continue;
-                    int color = e instanceof Player ? 0xFFFFFFFF
-                            : e instanceof Monster ? 0xFFFF4444
-                            : e instanceof AgeableMob ? 0xFF55FF55 : 0xFFAAAAAA;
-                    G.fill(g, sx - 1, sy - 1, sx + 2, sy + 2, color);
-                }
-                G.fill(g, (int) cx - 1, (int) cy - 1, (int) cx + 2, (int) cy + 2, accent);
-            }
-        }.at(Corner.BOTTOM_RIGHT));
+        ModuleManager.radar = new Module("Radar", Category.OVERLAY,
+                "Shows nearby entities as dots on the Minimap and World Map (red hostile, green passive, white players).") {};
+        add(ModuleManager.radar);
 
         add(new Module("Compass", Category.OVERLAY, "Heading and yaw at the top of the screen.") {
             @Override public void renderOverlay(GuiGraphicsExtractor g, Minecraft mc, int w, int h) {
                 float yaw = Mth.wrapDegrees(mc.player.getYRot());
                 float pos = (yaw % 360 + 360) % 360;
                 int idx = Math.round(pos / 45f) % 8;
-                G.centered(g, mc.font, DIRS[idx] + "  " + Math.round(pos) + "\u00B0", w / 2, 6, BearClient.accent());
+                String label = DIRS[idx] + "  " + Math.round(pos) + "\u00B0";
+                int tw = mc.font.width(label);
+                int x = placed ? Mth.clamp(px, 0, Math.max(0, w - tw)) : (w - tw) / 2;
+                int y = placed ? Mth.clamp(py, 0, Math.max(0, h - 10)) : 6;
+                remember(x, y, tw, 10);
+                G.text(g, mc.font, label, x, y, BearClient.accent());
             }
-        });
+        }.movable());
 
         add(new Module("Low Health FX", Category.OVERLAY, "Pulsing red vignette when you are at 3 hearts or less.") {
             @Override public void renderOverlay(GuiGraphicsExtractor g, Minecraft mc, int w, int h) {

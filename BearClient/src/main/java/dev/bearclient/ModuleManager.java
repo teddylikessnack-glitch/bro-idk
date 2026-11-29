@@ -14,6 +14,7 @@ public final class ModuleManager {
     public static final List<Module> ALL = new ArrayList<>();
     public static Module rainbow;
     public static Module safeMode;
+    public static Module radar;
 
     private static final Set<String> pending = new HashSet<>();
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("bearclient.properties");
@@ -30,10 +31,19 @@ public final class ModuleManager {
     /** True when "Server-Safe Mode" is on: radar / minimap / world map are hidden. */
     public static boolean safe() { return safeMode != null && safeMode.isEnabled(); }
 
+    /** True when entity dots should be drawn on the maps (Radar on, Server-Safe Mode off). */
+    public static boolean radarOn() { return radar != null && radar.isEnabled() && !safe(); }
+
+    private static final Map<Category, List<Module>> SORTED = new EnumMap<>(Category.class);
+
+    /** Modules of a category, sorted alphabetically (cached). */
     public static List<Module> in(Category c) {
-        List<Module> out = new ArrayList<>();
-        for (Module m : ALL) if (m.category == c) out.add(m);
-        return out;
+        return SORTED.computeIfAbsent(c, k -> {
+            List<Module> out = new ArrayList<>();
+            for (Module m : ALL) if (m.category == k) out.add(m);
+            out.sort(Comparator.comparing(m -> m.name.toLowerCase()));
+            return out;
+        });
     }
 
     public static void tick(Minecraft mc) {
@@ -74,16 +84,17 @@ public final class ModuleManager {
 
     private static void load() {
         if (!Files.exists(FILE)) {
-            pending.addAll(List.of("Watermark", "FPS Counter", "Coordinates", "Armor HUD", "Keystrokes", "Minimap"));
+            pending.addAll(List.of("Watermark", "FPS Counter", "Coordinates", "Armor HUD", "Keystrokes", "Minimap", "Radar"));
             return;
         }
         Properties p = new Properties();
         try (InputStream in = Files.newInputStream(FILE)) { p.load(in); } catch (IOException e) { return; }
+        boolean current = "2".equals(p.getProperty("config.version")); // older layouts are reset to the new defaults
         for (Module m : ALL) {
             if ("true".equals(p.getProperty(m.key() + ".enabled"))) pending.add(m.name);
-            String c = p.getProperty(m.key() + ".corner");
+            String c = current ? p.getProperty(m.key() + ".corner") : null;
             if (c != null) try { m.corner = Corner.valueOf(c); } catch (IllegalArgumentException ignored) {}
-            if ("true".equals(p.getProperty(m.key() + ".placed"))) {
+            if (current && "true".equals(p.getProperty(m.key() + ".placed"))) {
                 try {
                     m.px = Integer.parseInt(p.getProperty(m.key() + ".x", "0"));
                     m.py = Integer.parseInt(p.getProperty(m.key() + ".y", "0"));
@@ -95,6 +106,7 @@ public final class ModuleManager {
 
     public static void save() {
         Properties p = new Properties();
+        p.setProperty("config.version", "2");
         for (Module m : ALL) {
             p.setProperty(m.key() + ".enabled", String.valueOf(m.isEnabled()));
             p.setProperty(m.key() + ".corner", m.corner.name());

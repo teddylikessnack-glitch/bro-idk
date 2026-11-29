@@ -1,11 +1,11 @@
 package dev.bearclient;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -18,18 +18,21 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Top-down color map of every chunk the client has loaded (and remembers while you stay connected).
- * Stored as one int[256] per chunk; drawn with run-length merged fills, so no textures are needed.
+ * Top-down color map of every chunk the client has loaded (remembered while you stay connected).
+ * One int[256] of ARGB colors per chunk. Drawing is done by {@link MapRenderer}.
  */
 public final class WorldMapData {
-    private static final int SCAN_RADIUS = 10;      // chunks around the player
-    private static final int RESCAN_TICKS = 400;    // refresh a chunk every 20 s while near
-    private static final int MAX_CHUNKS = 30_000;   // ~35 MB worst case
+    private static final int SCAN_RADIUS = 16;       // chunks around the player
+    private static final int NEW_PER_TICK = 6;       // newly seen chunks scanned per tick (fast first fill)
+    private static final int REFRESH_PER_TICK = 1;   // re-scans per tick (picks up building / digging)
+    private static final int NEAR_REFRESH = 200;     // ticks between re-scans of chunks within 8 chunks
+    private static final int FAR_REFRESH = 1200;
+    private static final int MAX_CHUNKS = 30_000;    // ~35 MB worst case
 
     private static final int[][] OFFSETS = buildOffsets();
 
     static final class Chunk {
-        final int[] colors = new int[256]; // ARGB, 0 = unknown
+        final int[] colors = new int[256]; // ARGB, 0 = unknown / empty
         int lastScan = -1_000_000;
     }
 
@@ -37,6 +40,7 @@ public final class WorldMapData {
     private static Map<Long, Chunk> chunks;
     private static ClientLevel lastLevel;
     private static int ticks;
+    private static int version; // bumped whenever any chunk changes, so cached drawings know to rebuild
 
     private WorldMapData() {}
 
@@ -51,10 +55,15 @@ public final class WorldMapData {
 
     public static long key(int cx, int cz) { return ((long) cx << 32) | (cz & 0xFFFFFFFFL); }
 
+    static Chunk chunk(long key) { return chunks == null ? null : chunks.get(key); }
+
+    public static int version() { return version; }
+
     public static void clear() {
         DIMENSIONS.clear();
         chunks = null;
         lastLevel = null;
+        version++;
     }
 
     public static int knownChunks() { return chunks == null ? 0 : chunks.size(); }
@@ -67,23 +76,30 @@ public final class WorldMapData {
         if (level != lastLevel) {
             lastLevel = level;
             chunks = DIMENSIONS.computeIfAbsent(G.shortKey(level.dimension()), k -> new HashMap<>());
+            version++;
         }
         ticks++;
-        if ((ticks & 1) != 0) return;
 
         int pcx = p.getBlockX() >> 4, pcz = p.getBlockZ() >> 4;
-        int budget = 2;
+        int fresh = NEW_PER_TICK, refresh = REFRESH_PER_TICK;
         for (int[] o : OFFSETS) {
+            if (fresh == 0 && refresh == 0) break;
             int cx = pcx + o[0], cz = pcz + o[1];
             long k = key(cx, cz);
             Chunk c = chunks.get(k);
-            if (c != null && ticks - c.lastScan < RESCAN_TICKS) continue;
+            boolean isNew = c == null;
+            if (isNew) {
+                if (fresh == 0) continue;
+            } else {
+                int limit = o[0] * o[0] + o[1] * o[1] <= 64 ? NEAR_REFRESH : FAR_REFRESH;
+                if (ticks - c.lastScan < limit || refresh == 0) continue;
+            }
             LevelChunk lc = level.getChunkSource().getChunkNow(cx, cz);
             if (lc == null) continue;
-            if (c == null) { c = new Chunk(); chunks.put(k, c); }
+            if (isNew) { c = new Chunk(); chunks.put(k, c); fresh--; } else refresh--;
             scan(level, lc, c, p.getBlockY());
             c.lastScan = ticks;
-            if (--budget == 0) break;
+            version++;
         }
 
         if (ticks % 400 == 0 && chunks.size() > MAX_CHUNKS) {
@@ -91,7 +107,14 @@ public final class WorldMapData {
                 int cx = (int) (k >> 32), cz = (int) (long) k;
                 return Math.abs(cx - pcx) > 48 || Math.abs(cz - pcz) > 48;
             });
+            version++;
         }
+    }
+
+    /** Surface height of a column in another chunk, or {@code fallback} if that chunk isn't loaded. */
+    private static int neighborHeight(ClientLevel level, int wx, int wz, int fallback) {
+        LevelChunk n = level.getChunkSource().getChunkNow(wx >> 4, wz >> 4);
+        return n == null ? fallback : n.getHeight(Heightmap.Types.WORLD_SURFACE, wx & 15, wz & 15) - 1;
     }
 
     private static void scan(ClientLevel level, LevelChunk lc, Chunk out, int playerY) {
@@ -104,6 +127,7 @@ public final class WorldMapData {
         for (int z = 0; z < 16; z++) {
             for (int x = 0; x < 16; x++) {
                 int wx = baseX + x, wz = baseZ + z;
+                int idx = (z << 4) | x;
                 int y;
                 if (ceiling) {
                     y = Math.min(level.getMaxY(), playerY + 1);
@@ -112,26 +136,30 @@ public final class WorldMapData {
                     y = lc.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
                 }
                 y = Math.max(minY, y);
-                heights[(z << 4) | x] = y;
+                heights[idx] = y;
 
                 BlockState state = lc.getBlockState(pos.set(wx, y, wz));
-                int idx = (z << 4) | x;
                 if (state.isAir()) { out.colors[idx] = 0; continue; }
 
                 if (state.getFluidState().is(FluidTags.WATER)) {
                     int depth = 0;
                     while (depth < 14 && y - depth - 1 > minY
                             && lc.getBlockState(pos.set(wx, y - depth - 1, wz)).getFluidState().is(FluidTags.WATER)) depth++;
-                    float f = Math.max(0.45f, 1f - depth * 0.045f);
-                    out.colors[idx] = shade(MapColor.WATER.col, f);
+                    out.colors[idx] = shade(MapColor.WATER.col, Math.max(0.45f, 1f - depth * 0.045f));
                     continue;
                 }
 
                 int rgb = state.getMapColor(level, pos).col;
                 if (rgb == 0) rgb = 0x202020;
-                // simple relief: compare with the north-west neighbour, quantized so runs stay long
-                int ref = (x > 0 && z > 0) ? heights[((z - 1) << 4) | (x - 1)] : y;
-                float f = y > ref ? 1.14f : y < ref ? 0.86f : 1f;
+
+                // Relief shading against the north-west neighbour (works across chunk borders). Steps of 8% keep
+                // flat ground one color, so large areas still merge into a few rectangles, while walls, roofs,
+                // cliffs and ditches get crisp edges that make structures readable.
+                int ref;
+                if (x > 0 && z > 0) ref = heights[((z - 1) << 4) | (x - 1)];
+                else if (ceiling) ref = y;
+                else ref = neighborHeight(level, wx - 1, wz - 1, y);
+                float f = 1f + Mth.clamp(y - ref, -3, 3) * 0.08f;
                 out.colors[idx] = shade(rgb, f);
             }
         }
@@ -142,37 +170,5 @@ public final class WorldMapData {
         int g = Math.min(255, (int) (((rgb >> 8) & 255) * f));
         int b = Math.min(255, (int) ((rgb & 255) * f));
         return 0xFF000000 | (r << 16) | (g << 8) | b;
-    }
-
-    /**
-     * Draws the map. cols x rows cells, each cell = cellPx GUI pixels = bpc blocks, centered on (centerX, centerZ).
-     * Horizontal runs of identical color are merged into a single fill.
-     */
-    public static void draw(GuiGraphicsExtractor g, int x, int y, int cols, int rows, int cellPx,
-                            double centerX, double centerZ, int bpc) {
-        if (chunks == null) return;
-        int bx0 = (int) Math.floor(centerX) - (cols / 2) * bpc;
-        int bz0 = (int) Math.floor(centerZ) - (rows / 2) * bpc;
-        long lastKey = Long.MIN_VALUE;
-        Chunk lastChunk = null;
-
-        for (int r = 0; r < rows; r++) {
-            int bz = bz0 + r * bpc;
-            int runStart = 0, runColor = 0;
-            for (int c = 0; c <= cols; c++) {
-                int color = 0;
-                if (c < cols) {
-                    int bx = bx0 + c * bpc;
-                    long k = key(bx >> 4, bz >> 4);
-                    if (k != lastKey) { lastKey = k; lastChunk = chunks.get(k); }
-                    if (lastChunk != null) color = lastChunk.colors[((bz & 15) << 4) | (bx & 15)];
-                }
-                if (color != runColor) {
-                    if (runColor != 0) G.fill(g, x + runStart * cellPx, y + r * cellPx, x + c * cellPx, y + (r + 1) * cellPx, runColor);
-                    runStart = c;
-                    runColor = color;
-                }
-            }
-        }
     }
 }

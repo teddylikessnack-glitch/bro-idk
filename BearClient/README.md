@@ -12,7 +12,8 @@ Client-only means it works on vanilla and Fabric servers without anything instal
 | Key | Action |
 |---|---|
 | Right Shift | Bear Client module menu (rebindable in Controls) |
-| M | World map: drag = pan, scroll = zoom, C = recenter |
+| M | World map: drag = pan, scroll = zoom toward cursor, C = recenter, R = radar dots |
+| H | Move HUD: drag any HUD element (snaps to edges / other elements), R = reset one, T = reset all |
 | Menu: click a card | toggle that module |
 | Menu: Move HUD | drag FPS, coordinates, minimap, radar, keystrokes... anywhere (R resets one) |
 

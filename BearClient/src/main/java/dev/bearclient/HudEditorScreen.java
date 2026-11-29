@@ -49,7 +49,7 @@ public class HudEditorScreen extends Screen {
         }
 
         G.fill(g, 0, height - 18, width, height, 0xC0000000);
-        G.centered(g, font, "Drag any HUD element to move it   |   R: reset the one under the cursor   |   Esc: done",
+        G.centered(g, font, "Drag to move (snaps to edges and other elements)   |   R: reset one   |   T: reset all   |   Esc: done",
                 width / 2, height - 13, 0xFFE0E0E8);
     }
 
@@ -69,9 +69,43 @@ public class HudEditorScreen extends Screen {
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         if (dragging == null) return false;
         dragging.placed = true;
-        dragging.px = (int) event.x() - grabX;
-        dragging.py = (int) event.y() - grabY;
+        dragging.px = snapX(dragging, (int) event.x() - grabX);
+        dragging.py = snapY(dragging, (int) event.y() - grabY);
         return true;
+    }
+
+    private static final int SNAP = 6;
+
+    private int nearest(int value, int... candidates) {
+        int best = value, bestD = SNAP + 1;
+        for (int c : candidates) {
+            int d = Math.abs(c - value);
+            if (d < bestD) { bestD = d; best = c; }
+        }
+        return best;
+    }
+
+    /** Snaps to the screen edges / center and to the edges of other HUD elements, so layouts line up neatly. */
+    private int snapX(Module m, int x) {
+        int[] c = new int[3 + ModuleManager.ALL.size() * 3];
+        int n = 0;
+        c[n++] = 4; c[n++] = (width - m.rw) / 2; c[n++] = width - m.rw - 4;
+        for (Module o : ModuleManager.ALL) {
+            if (o == m || !o.isEnabled() || !o.movable || o.rw <= 0) continue;
+            c[n++] = o.rx; c[n++] = o.rx + o.rw - m.rw; c[n++] = o.rx + o.rw + 4;
+        }
+        return nearest(x, java.util.Arrays.copyOf(c, n));
+    }
+
+    private int snapY(Module m, int y) {
+        int[] c = new int[3 + ModuleManager.ALL.size() * 3];
+        int n = 0;
+        c[n++] = 4; c[n++] = (height - m.rh) / 2; c[n++] = height - m.rh - 4;
+        for (Module o : ModuleManager.ALL) {
+            if (o == m || !o.isEnabled() || !o.movable || o.rh <= 0) continue;
+            c[n++] = o.ry; c[n++] = o.ry + o.rh - m.rh; c[n++] = o.ry + o.rh + 3;
+        }
+        return nearest(y, java.util.Arrays.copyOf(c, n));
     }
 
     @Override
@@ -82,6 +116,11 @@ public class HudEditorScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (event.key() == InputConstants.KEY_T) { // reset everything to the default layout
+            for (Module m : ModuleManager.ALL) m.placed = false;
+            ModuleManager.save();
+            return true;
+        }
         if (event.key() == InputConstants.KEY_R) {
             Module m = dragging != null ? dragging : pick(lastMx, lastMy);
             if (m != null) { m.placed = false; ModuleManager.save(); }

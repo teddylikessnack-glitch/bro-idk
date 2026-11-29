@@ -98,8 +98,6 @@ public final class ForestScene {
         G.gradient(g, 0, horizon - (int) (h * 0.08f), w, horizon, 0x00B8C8E0, 0x2EB8C8E0);
         G.gradient(g, 0, horizon, w, h, 0xFF0F3322, 0xFF05140C);
 
-        if (bear) drawBear(g, w, h, now, time);
-
         for (float[] f : FLIES) {
             int x = (int) (f[0] * w + Math.sin(time * 0.6f * f[3] + f[2]) * 18);
             int y = (int) (f[1] * h + Math.sin(time * 0.9f + f[2]) * 10);
@@ -109,6 +107,8 @@ public final class ForestScene {
         }
 
         for (int[] t : fgTrees) pine(g, t[0], t[1], t[2], 0xFF06150E);
+
+        if (bear) drawBear(g, w, h, now, time); // last: always in front of the trees
 
         if (dim) G.fill(g, 0, 0, w, h, 0x88000000);
     }
@@ -132,26 +132,20 @@ public final class ForestScene {
     private static float smooth(float t) { t = Math.max(0f, Math.min(1f, t)); return t * t * (3 - 2 * t); }
 
     /**
-     * A bear on all fours that wanders: walks right, stops to sniff, turns, walks left, sniffs, repeat (24 s loop).
-     * Legs use a diagonal walking gait locked to the distance travelled, so the feet don't slide.
+     * A bear on all fours that never stops: it strolls right, turns around at the end of the clearing, strolls left,
+     * and so on, with a gentle drift toward and away from the viewer. Legs use a diagonal walking gait locked to the
+     * distance travelled, so the feet don't slide. It is drawn last, so it is always in front of the trees.
      */
     private static void drawBear(GuiGraphicsExtractor g, int w, int h, long now, float time) {
         int u = Math.max(2, h / 70);
         int bw = Pen.W * u;
-        int minX = (int) (w * 0.48f), maxX = Math.max(minX, (int) (w * 0.93f) - bw);
+        int minX = (int) (w * 0.46f), maxX = Math.max(minX, (int) (w * 0.94f) - bw);
 
-        float cyc = time % 24f;
-        boolean right, walking;
-        float x, amp;
-        if (cyc < 9f)       { right = true;  walking = true;  x = minX + (maxX - minX) * smooth(cyc / 9f); }
-        else if (cyc < 12f) { right = true;  walking = false; x = maxX; }
-        else if (cyc < 21f) { right = false; walking = true;  x = maxX - (maxX - minX) * smooth((cyc - 12f) / 9f); }
-        else                { right = false; walking = false; x = minX; }
-        amp = walking ? 1f : 0f;
-        if (walking) { // legs ease in/out at the start and end of each walk
-            float segT = cyc < 9f ? cyc : cyc - 12f;
-            amp = Math.max(0f, Math.min(1f, Math.min(segT, 9f - segT) / 0.8f));
-        }
+        float period = 11f;                                   // seconds per one-way trip, constant speed
+        float c = (time % (2 * period)) / period;             // 0..2
+        boolean right = c < 1f;
+        float f = right ? c : 2f - c;                         // 0 -> 1 -> 0
+        float x = minX + (maxX - minX) * f;
 
         // gait phase follows the ground distance (one stride = 9 units)
         float phase = (float) (2 * Math.PI * (right ? x : -x) / (9f * u));
@@ -159,21 +153,20 @@ public final class ForestScene {
         Pen p = new Pen();
         p.g = g; p.u = u; p.right = right;
         p.ox = (int) x;
-        int gy = (int) (h * 0.9f);
+        int gy = (int) (h * 0.9f + Math.sin(time * 0.35f) * h * 0.02f); // slow drift in depth
         p.top = gy - 15 * u;
 
         G.fill(g, p.ox - u, gy - u / 2, p.ox + bw + u, gy + u / 2, 0x55000000); // ground shadow
 
-        // legs: back-near, back-far, front-far, front-near
-        int[] legX = {1, 5, 9, 13};
+        int[] legX = {1, 5, 9, 13};                            // back-near, back-far, front-far, front-near
         boolean[] near = {true, false, false, true};
         float[] off = {0f, (float) Math.PI, 0f, (float) Math.PI}; // diagonal pairs move together
-        for (int pass = 0; pass < 2; pass++) {          // far legs first, then body, then near legs
-            if (pass == 1) drawBody(p, now, time, phase, amp, walking);
+        for (int pass = 0; pass < 2; pass++) {                 // far legs, then body, then near legs
+            if (pass == 1) drawBody(p, now, time, phase, 1f, true);
             for (int i = 0; i < 4; i++) {
                 if ((pass == 0) == near[i]) continue;
-                float lift = Math.max(0f, (float) Math.sin(phase + off[i])) * amp;
-                int swing = Math.round((float) Math.cos(phase + off[i]) * amp);
+                float lift = Math.max(0f, (float) Math.sin(phase + off[i]));
+                int swing = Math.round((float) Math.cos(phase + off[i]));
                 int lh = 5 - Math.round(lift * 2f);
                 int lx = legX[i] + swing;
                 p.r(lx, 10, lx + 3, 10 + lh, 0, near[i] ? FUR : DARK);
