@@ -1,13 +1,36 @@
 package dev.bearclient;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
 /** Thin wrapper around GuiGraphicsExtractor so version-specific names are in one place. */
 final class G {
     private G() {}
+
+    private static java.lang.reflect.Method showMethod;
+    private static boolean showLookedUp;
+
+    /**
+     * Opens a screen (null = back to the game). 26.2+ renamed Minecraft#setScreen to setScreenAndShow, which also
+     * releases the mouse cursor. Looked up by name so a rename can't break the build; falls back to gui.setScreen.
+     */
+    static void open(Screen screen) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!showLookedUp) {
+            showLookedUp = true;
+            try { showMethod = Minecraft.class.getMethod("setScreenAndShow", Screen.class); }
+            catch (ReflectiveOperationException | RuntimeException ignored) {}
+        }
+        if (showMethod != null) {
+            try { showMethod.invoke(mc, screen); return; } catch (ReflectiveOperationException | RuntimeException ignored) {}
+        }
+        mc.gui.setScreen(screen);
+        if (screen != null) mc.mouseHandler.releaseMouse();
+    }
 
     static void fill(GuiGraphicsExtractor g, int x1, int y1, int x2, int y2, int argb) {
         g.fill(x1, y1, x2, y2, argb);

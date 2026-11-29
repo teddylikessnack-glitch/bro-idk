@@ -16,7 +16,7 @@ import net.minecraft.util.Mth;
 public class BearClient implements ClientModInitializer {
     public static final String MOD_ID = "bearclient";
     public static final String NAME = "Bear Client";
-    public static final String VERSION = "1.1.3";
+    public static final String VERSION = "1.2.0";
     public static final String MC_VERSION = "26.3";
 
     private static final float[] FRAMES = new float[120];
@@ -39,12 +39,12 @@ public class BearClient implements ClientModInitializer {
                 Identifier.fromNamespaceAndPath(MOD_ID, "hud"), HudRenderer::extract);
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-            if (mc.gui.screen() instanceof TitleScreen) mc.gui.setScreen(new BearTitleScreen());
+            if (mc.gui.screen() instanceof TitleScreen) G.open(new BearTitleScreen());
             while (menuKey.consumeClick()) {
-                if (mc.gui.screen() == null) mc.gui.setScreen(new ModuleScreen(null));
+                if (mc.gui.screen() == null) G.open(new ModuleScreen(null));
             }
             while (mapKey.consumeClick()) {
-                if (mc.gui.screen() == null && mc.level != null) mc.gui.setScreen(new WorldMapScreen(null));
+                if (mc.gui.screen() == null && mc.level != null) G.open(new WorldMapScreen(null));
             }
             WorldMapData.tick(mc);
             ModuleManager.tick(mc);

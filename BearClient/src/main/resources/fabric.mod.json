@@ -4,14 +4,24 @@
   "version": "${version}",
   "name": "Bear Client",
   "description": "A lightweight client with performance, debug, customization and overlay modules, plus a world map.",
-  "authors": ["Bear Client"],
+  "authors": [
+    "Bear Client"
+  ],
   "license": "MIT",
   "environment": "client",
-  "entrypoints": { "client": ["dev.bearclient.BearClient"] },
+  "entrypoints": {
+    "client": [
+      "dev.bearclient.BearClient"
+    ]
+  },
   "depends": {
     "fabricloader": ">=0.19.5",
     "minecraft": "~26.3",
     "java": ">=25",
     "fabric-api": "*"
-  }
+  },
+  "icon": "assets/bearclient/icon.png",
+  "mixins": [
+    "bearclient.mixins.json"
+  ]
 }

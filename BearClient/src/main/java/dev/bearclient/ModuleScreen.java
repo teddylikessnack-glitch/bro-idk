@@ -23,7 +23,7 @@ public class ModuleScreen extends Screen {
 
     @Override public boolean isPauseScreen() { return false; }
 
-    @Override public void onClose() { minecraft.gui.setScreen(parent); }
+    @Override public void onClose() { G.open(parent); }
 
     private int colX(int i) {
         int total = CATS.length * COL_W + (CATS.length - 1) * GAP;
@@ -36,7 +36,8 @@ public class ModuleScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
-        G.gradient(g, 0, 0, width, height, 0xE0101018, 0xF0080810);
+        if (minecraft.level == null) ForestScene.draw(g, width, height, true, false);
+        G.gradient(g, 0, 0, width, height, 0xB0101018, 0xD0080810);
         int accent = BearClient.accent();
 
         G.pushScaled(g, width / 2f, 12f, 2f);

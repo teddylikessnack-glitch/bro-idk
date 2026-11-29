@@ -29,7 +29,7 @@ public class WorldMapScreen extends Screen {
 
     @Override public boolean isPauseScreen() { return false; }
 
-    @Override public void onClose() { minecraft.gui.setScreen(parent); }
+    @Override public void onClose() { G.open(parent); }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {

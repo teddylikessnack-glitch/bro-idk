@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.bearclient.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "ScreenBackgroundMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}
