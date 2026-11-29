@@ -8,29 +8,16 @@ import java.util.Random;
 public final class ForestScene {
     private ForestScene() {}
 
-    // 14 columns wide, upright and slim. B=fur, E=inner ear, T=muzzle/belly, K=eyes/nose.
-    private static final String[] BEAR = {
-            "..BBB....BBB..",
-            ".BBEBBBBBBEBB.",
-            ".BBBBBBBBBBBB.",
-            ".BBKKBBBBKKBB.",
-            ".BBBBBBBBBBBB.",
-            ".BBBBTTTTBBBB.",
-            "..BBTTKKTTBB..",
-            "..BBBTTTTBBB..",
-            "...BBBBBBBB...",
-            "...BBBBBBBB...",
-            "..BBBBBBBBBB..",
-            "..BBBTTTTBBB..",
-            "..BBBTTTTBBB..",
-            "..BBBTTTTBBB..",
-            "...BBBBBBBB...",
-            "...BBBBBBBB...",
-            "...BBB..BBB...",
-            "...BBB..BBB...",
-            "..BBBB..BBBB.."
-    };
-    private static final int EYE_ROW = 3;
+    private static long lastDrawMs;
+
+    /** True if the forest was drawn within the last few frames (used to also hide the dark menu tile on top of it). */
+    public static boolean drawnRecently() { return System.currentTimeMillis() - lastDrawMs < 60; }
+
+    /** Loading / connecting style screens get the walking bear too. */
+    public static boolean isLoadingScreen(Object screen) {
+        String n = screen.getClass().getSimpleName();
+        return n.contains("Loading") || n.contains("Receiving") || n.contains("Connect") || n.contains("Progress");
+    }
 
     private static final float[][] STARS = new float[80][3];
     private static final float[][] FLIES = new float[16][4];
@@ -85,6 +72,7 @@ public final class ForestScene {
     public static void draw(GuiGraphicsExtractor g, int w, int h, boolean dim, boolean bear) {
         layout(w, h);
         long now = System.currentTimeMillis();
+        lastDrawMs = now;
         float time = now / 1000f;
 
         G.gradient(g, 0, 0, w, horizon, 0xFF080D26, 0xFF2E2557);
@@ -125,36 +113,96 @@ public final class ForestScene {
         if (dim) G.fill(g, 0, 0, w, h, 0x88000000);
     }
 
+    /** Small helper that draws sprite rectangles (in sprite units) and mirrors them when the bear faces left. */
+    private static final class Pen {
+        static final int W = 25; // sprite width in units
+        GuiGraphicsExtractor g;
+        int ox, top, u;
+        boolean right;
+
+        void r(int x1, int y1, int x2, int y2, int dyPx, int color) {
+            int a = right ? x1 : W - x2, b = right ? x2 : W - x1;
+            G.fill(g, ox + a * u, top + y1 * u + dyPx, ox + b * u, top + y2 * u + dyPx, color);
+        }
+    }
+
+    private static final int FUR = 0xFF6B4423, DARK = 0xFF55361C, PAW = 0xFF3B2412, EAR = 0xFFA06A4A,
+            MUZZLE = 0xFFC9A074, BLACK = 0xFF140C08;
+
+    private static float smooth(float t) { t = Math.max(0f, Math.min(1f, t)); return t * t * (3 - 2 * t); }
+
+    /**
+     * A bear on all fours that wanders: walks right, stops to sniff, turns, walks left, sniffs, repeat (24 s loop).
+     * Legs use a diagonal walking gait locked to the distance travelled, so the feet don't slide.
+     */
     private static void drawBear(GuiGraphicsExtractor g, int w, int h, long now, float time) {
-        int px = Math.max(2, h / 55);
-        int bw = BEAR[0].length() * px, bh = BEAR.length * px;
-        int bx = (int) (w * 0.74f) - bw / 2;
-        int baseY = (int) (h * 0.9f);
-        int by = baseY - bh + (int) Math.round(Math.sin(time * 1.6) * px * 0.35);
-        boolean blink = now % 4200 < 140;
+        int u = Math.max(2, h / 70);
+        int bw = Pen.W * u;
+        int minX = (int) (w * 0.48f), maxX = Math.max(minX, (int) (w * 0.93f) - bw);
 
-        G.fill(g, bx - px, baseY - px / 2, bx + bw + px, baseY + px / 2, 0x55000000); // ground shadow
+        float cyc = time % 24f;
+        boolean right, walking;
+        float x, amp;
+        if (cyc < 9f)       { right = true;  walking = true;  x = minX + (maxX - minX) * smooth(cyc / 9f); }
+        else if (cyc < 12f) { right = true;  walking = false; x = maxX; }
+        else if (cyc < 21f) { right = false; walking = true;  x = maxX - (maxX - minX) * smooth((cyc - 12f) / 9f); }
+        else                { right = false; walking = false; x = minX; }
+        amp = walking ? 1f : 0f;
+        if (walking) { // legs ease in/out at the start and end of each walk
+            float segT = cyc < 9f ? cyc : cyc - 12f;
+            amp = Math.max(0f, Math.min(1f, Math.min(segT, 9f - segT) / 0.8f));
+        }
 
-        for (int r = 0; r < BEAR.length; r++) {
-            String row = BEAR[r];
-            int c = 0;
-            while (c < row.length()) {
-                char ch = row.charAt(c);
-                int end = c;
-                while (end < row.length() && row.charAt(end) == ch) end++; // merge runs into one fill
-                if (ch != '.') {
-                    int color = switch (ch) {
-                        case 'B' -> 0xFF6B4423;
-                        case 'E' -> 0xFFA06A4A;
-                        case 'T' -> 0xFFC9A074;
-                        case 'K' -> (blink && r == EYE_ROW) ? 0xFF6B4423 : 0xFF140C08;
-                        default -> 0xFFFF00FF;
-                    };
-                    G.fill(g, bx + c * px, by + r * px, bx + end * px, by + (r + 1) * px, color);
-                }
-                c = end;
+        // gait phase follows the ground distance (one stride = 9 units)
+        float phase = (float) (2 * Math.PI * (right ? x : -x) / (9f * u));
+
+        Pen p = new Pen();
+        p.g = g; p.u = u; p.right = right;
+        p.ox = (int) x;
+        int gy = (int) (h * 0.9f);
+        p.top = gy - 15 * u;
+
+        G.fill(g, p.ox - u, gy - u / 2, p.ox + bw + u, gy + u / 2, 0x55000000); // ground shadow
+
+        // legs: back-near, back-far, front-far, front-near
+        int[] legX = {1, 5, 9, 13};
+        boolean[] near = {true, false, false, true};
+        float[] off = {0f, (float) Math.PI, 0f, (float) Math.PI}; // diagonal pairs move together
+        for (int pass = 0; pass < 2; pass++) {          // far legs first, then body, then near legs
+            if (pass == 1) drawBody(p, now, time, phase, amp, walking);
+            for (int i = 0; i < 4; i++) {
+                if ((pass == 0) == near[i]) continue;
+                float lift = Math.max(0f, (float) Math.sin(phase + off[i])) * amp;
+                int swing = Math.round((float) Math.cos(phase + off[i]) * amp);
+                int lh = 5 - Math.round(lift * 2f);
+                int lx = legX[i] + swing;
+                p.r(lx, 10, lx + 3, 10 + lh, 0, near[i] ? FUR : DARK);
+                p.r(lx, 10 + lh - 1, lx + 3, 10 + lh, 0, PAW);
             }
         }
+    }
+
+    private static void drawBody(Pen p, long now, float time, float phase, float amp, boolean walking) {
+        int u = p.u;
+        int tail = (int) Math.round(Math.sin(time * 3f) * u * 0.5);
+        p.r(0, 3, 1, 5, tail, FUR);                       // tail
+        p.r(1, 2, 16, 10, 0, FUR);                        // torso
+        p.r(3, 0, 10, 2, 0, FUR);                         // shoulder hump
+        p.r(14, 3, 16, 9, 0, FUR);                        // neck
+
+        // head: bobs while walking, drops down and twitches while sniffing
+        int dy = walking
+                ? (int) Math.round(Math.sin(phase + 0.6f) * amp * u * 0.4)
+                : (int) Math.round(u * 2 + Math.sin(time * 9f) * u * 0.5);
+        p.r(15, 2, 21, 8, dy, FUR);                       // head
+        p.r(20, 5, 25, 8, dy, MUZZLE);                    // snout
+        p.r(24, 5, 25, 6, dy, BLACK);                     // nose
+        p.r(15, 0, 17, 2, dy, FUR);                       // ears
+        p.r(18, 0, 20, 2, dy, FUR);
+        p.r(16, 1, 17, 2, dy, EAR);
+        p.r(19, 1, 20, 2, dy, EAR);
+        boolean blink = now % 4200 < 140;
+        p.r(19, 3, 20, 4, dy, blink ? FUR : BLACK);       // eye
     }
 
     private static void pine(GuiGraphicsExtractor g, int cx, int baseY, int ht, int color) {

@@ -13,8 +13,8 @@ Client-only means it works on vanilla and Fabric servers without anything instal
 |---|---|
 | Right Shift | Bear Client module menu (rebindable in Controls) |
 | M | World map: drag = pan, scroll = zoom, C = recenter |
-| Menu: left click | toggle a module |
-| Menu: right click | move a HUD module to another screen corner |
+| Menu: click a card | toggle that module |
+| Menu: Move HUD | drag FPS, coordinates, minimap, radar, keystrokes... anywhere (R resets one) |
 
 Settings are saved in `config/bearclient.properties`.
 

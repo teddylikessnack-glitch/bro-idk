@@ -54,6 +54,18 @@ public final class ModuleManager {
         }
     }
 
+    /** Toggles a module safely (an error inside one module can never block the menu) and refreshes its HUD text. */
+    public static void toggle(Module m) {
+        Minecraft mc = Minecraft.getInstance();
+        try { m.toggle(); } catch (RuntimeException e) {
+            try { m.setEnabled(false); } catch (RuntimeException ignored) {}
+        }
+        if (m.isEnabled() && mc.player != null && mc.level != null) {
+            try { m.lines = m.buildLines(mc); } catch (RuntimeException e) { m.lines = List.of(); }
+        }
+        save();
+    }
+
     public static void shutdown(Minecraft mc) {
         save();
         for (Module m : ALL) if (m.isEnabled() && m.category == Category.PERFORMANCE) m.setEnabled(false);
@@ -71,6 +83,13 @@ public final class ModuleManager {
             if ("true".equals(p.getProperty(m.key() + ".enabled"))) pending.add(m.name);
             String c = p.getProperty(m.key() + ".corner");
             if (c != null) try { m.corner = Corner.valueOf(c); } catch (IllegalArgumentException ignored) {}
+            if ("true".equals(p.getProperty(m.key() + ".placed"))) {
+                try {
+                    m.px = Integer.parseInt(p.getProperty(m.key() + ".x", "0"));
+                    m.py = Integer.parseInt(p.getProperty(m.key() + ".y", "0"));
+                    m.placed = true;
+                } catch (NumberFormatException e) { m.placed = false; }
+            }
         }
     }
 
@@ -79,6 +98,9 @@ public final class ModuleManager {
         for (Module m : ALL) {
             p.setProperty(m.key() + ".enabled", String.valueOf(m.isEnabled()));
             p.setProperty(m.key() + ".corner", m.corner.name());
+            p.setProperty(m.key() + ".placed", String.valueOf(m.placed));
+            p.setProperty(m.key() + ".x", String.valueOf(m.px));
+            p.setProperty(m.key() + ".y", String.valueOf(m.py));
         }
         try (OutputStream out = Files.newOutputStream(FILE)) { p.store(out, "Bear Client"); } catch (IOException ignored) {}
     }

@@ -2,6 +2,7 @@ package dev.bearclient;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.util.Mth;
 
 import java.util.List;
 
@@ -12,6 +13,12 @@ public abstract class Module {
 
     public Corner corner = Corner.TOP_LEFT;
     public boolean usesCorner;
+
+    // --- draggable HUD support (see HudEditorScreen) ---
+    public boolean movable;          // can be dragged around
+    public boolean placed;           // true once the player dragged it somewhere
+    public int px, py;               // placed position, GUI pixels
+    public int rx, ry, rw, rh;       // rectangle drawn last frame (used by the editor)
     /** Text shown in the HUD panel. Rebuilt every few ticks (not every frame) to avoid garbage. */
     public List<String> lines = List.of();
 
@@ -27,8 +34,25 @@ public abstract class Module {
     public Module at(Corner c) {
         this.corner = c;
         this.usesCorner = true;
+        this.movable = true;
         return this;
     }
+
+    /** Marks a module with its own default position as draggable. */
+    public Module movable() {
+        this.movable = true;
+        return this;
+    }
+
+    protected int posX(int screenW, int boxW) {
+        return placed ? Mth.clamp(px, 0, Math.max(0, screenW - boxW)) : corner.x(screenW, boxW, 4);
+    }
+
+    protected int posY(int screenH, int boxH) {
+        return placed ? Mth.clamp(py, 0, Math.max(0, screenH - boxH)) : corner.y(screenH, boxH, 4);
+    }
+
+    public void remember(int x, int y, int w, int h) { rx = x; ry = y; rw = w; rh = h; }
 
     public boolean isEnabled() { return enabled; }
 

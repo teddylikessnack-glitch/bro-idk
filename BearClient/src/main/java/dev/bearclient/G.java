@@ -36,6 +36,13 @@ final class G {
         g.fill(x1, y1, x2, y2, argb);
     }
 
+    static void outline(GuiGraphicsExtractor g, int x1, int y1, int x2, int y2, int argb) {
+        g.fill(x1, y1, x2, y1 + 1, argb);
+        g.fill(x1, y2 - 1, x2, y2, argb);
+        g.fill(x1, y1, x1 + 1, y2, argb);
+        g.fill(x2 - 1, y1, x2, y2, argb);
+    }
+
     static void gradient(GuiGraphicsExtractor g, int x1, int y1, int x2, int y2, int from, int to) {
         g.fillGradient(x1, y1, x2, y2, from, to);
     }

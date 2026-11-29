@@ -172,9 +172,9 @@ public final class Modules {
         });
 
         // ===================== DEBUG =====================
-        add(new Module("FPS Counter", Category.DEBUG, "FPS and average frame time.") {
+        add(new Module("FPS Counter", Category.DEBUG, "Classic FPS counter. Drag it anywhere with Move HUD.") {
             @Override public List<String> buildLines(Minecraft mc) {
-                return List.of("FPS: " + mc.getFps(), String.format("Frame: %.1f ms", BearClient.avgFrameMs()));
+                return List.of("FPS: " + mc.getFps());
             }
         }.at(Corner.TOP_LEFT));
 
@@ -237,7 +237,8 @@ public final class Modules {
         add(new Module("Frametime Graph", Category.DEBUG, "Bar graph of the last 120 frames (green = 60+ FPS).") {
             @Override public void renderOverlay(GuiGraphicsExtractor g, Minecraft mc, int w, int h) {
                 int gw = BearClient.frameCount(), gh = 32;
-                int x = corner.x(w, gw, 4), y = corner.y(h, gh, 4);
+                int x = posX(w, gw), y = posY(h, gh);
+                remember(x, y, gw, gh);
                 G.fill(g, x - 1, y - 1, x + gw + 1, y + gh + 1, 0x90000000);
                 for (int i = 0; i < gw; i++) {
                     float ms = BearClient.frameMs(i);
@@ -258,14 +259,16 @@ public final class Modules {
         add(new Module("Keystrokes", Category.CUSTOMIZATION, "WASD and space display.") {
             @Override public void renderOverlay(GuiGraphicsExtractor g, Minecraft mc, int w, int h) {
                 Font f = mc.font;
-                int x = 6, y = h / 2 - 30;
+                int x = placed ? Mth.clamp(px, 0, Math.max(0, w - 64)) : 6;
+                int y = placed ? Mth.clamp(py, 0, Math.max(0, h - 64)) : h / 2 - 30;
+                remember(x, y, 64, 64);
                 drawKey(g, f, "W", mc.options.keyUp, x + 22, y, 20);
                 drawKey(g, f, "A", mc.options.keyLeft, x, y + 22, 20);
                 drawKey(g, f, "S", mc.options.keyDown, x + 22, y + 22, 20);
                 drawKey(g, f, "D", mc.options.keyRight, x + 44, y + 22, 20);
                 drawKey(g, f, "SPACE", mc.options.keyJump, x, y + 44, 64);
             }
-        });
+        }.movable());
 
         add(new Module("Armor HUD", Category.CUSTOMIZATION, "Armor pieces with durability next to the hotbar.") {
             private final EquipmentSlot[] slots = {
@@ -298,7 +301,8 @@ public final class Modules {
                 if (ModuleManager.safe()) return;
                 int cols = 48, rows = 48, cell = 2, bpc = 2;
                 int size = cols * cell;
-                int x = corner.x(w, size, 4), y = corner.y(h, size, 4);
+                int x = posX(w, size), y = posY(h, size);
+                remember(x, y, size, size);
                 int accent = BearClient.accent();
 
                 G.fill(g, x - 2, y - 2, x + size + 2, y + size + 2, accent);
@@ -338,7 +342,8 @@ public final class Modules {
             @Override public void renderOverlay(GuiGraphicsExtractor g, Minecraft mc, int w, int h) {
                 if (ModuleManager.safe()) return;
                 int size = 90, accent = BearClient.accent();
-                int x = corner.x(w, size, 4), y = corner.y(h, size, 4);
+                int x = posX(w, size), y = posY(h, size);
+                remember(x, y, size, size);
                 G.fill(g, x, y, x + size, y + size, 0x90000000);
                 G.fill(g, x, y, x + size, y + 1, accent);
                 G.fill(g, x, y + size - 1, x + size, y + size, accent);
