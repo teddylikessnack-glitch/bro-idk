@@ -57,9 +57,9 @@ public final class ModuleManager {
             if (!m.isEnabled()) continue;
             try {
                 m.onTick(mc);
-                if (refresh) m.lines = m.buildLines(mc);
+                if (refresh) m.setLines(m.buildLines(mc));
             } catch (RuntimeException e) {
-                m.lines = List.of();
+                m.setLines(List.of());
             }
         }
     }
@@ -71,14 +71,14 @@ public final class ModuleManager {
             try { m.setEnabled(false); } catch (RuntimeException ignored) {}
         }
         if (m.isEnabled() && mc.player != null && mc.level != null) {
-            try { m.lines = m.buildLines(mc); } catch (RuntimeException e) { m.lines = List.of(); }
+            try { m.setLines(m.buildLines(mc)); } catch (RuntimeException e) { m.setLines(List.of()); }
         }
         save();
     }
 
     public static void shutdown(Minecraft mc) {
         save();
-        for (Module m : ALL) if (m.isEnabled() && m.category == Category.PERFORMANCE) m.setEnabled(false);
+        for (Module m : ALL) if (m.isEnabled() && (m.category == Category.PERFORMANCE || m.name.equals("Zoom"))) m.setEnabled(false);
         mc.options.save(); // persist the player's original settings, not our tweaks
     }
 

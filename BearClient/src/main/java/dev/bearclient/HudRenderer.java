@@ -32,9 +32,7 @@ public final class HudRenderer {
             List<String> lines = m.lines;
             if (lines.isEmpty()) continue;
 
-            int pw = 0;
-            for (String s : lines) pw = Math.max(pw, font.width(s));
-            int ph = lines.size() * 10;
+            int pw = m.textW, ph = m.textH;
 
             int x, y;
             if (m.placed) {

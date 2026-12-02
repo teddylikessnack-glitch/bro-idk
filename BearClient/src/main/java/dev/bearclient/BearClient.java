@@ -16,7 +16,7 @@ import net.minecraft.util.Mth;
 public class BearClient implements ClientModInitializer {
     public static final String MOD_ID = "bearclient";
     public static final String NAME = "Bear Client";
-    public static final String VERSION = "1.4.0";
+    public static final String VERSION = "1.5.0";
     public static final String MC_VERSION = "26.3";
 
     private static final float[] FRAMES = new float[120];
@@ -24,6 +24,7 @@ public class BearClient implements ClientModInitializer {
     private static long lastNanos;
 
     private static KeyMapping menuKey, mapKey, hudKey;
+    public static KeyMapping zoomKey;
 
     @Override
     public void onInitializeClient() {
@@ -37,6 +38,9 @@ public class BearClient implements ClientModInitializer {
 
         hudKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.bearclient.hud", InputConstants.Type.KEYBOARD, InputConstants.KEY_H, category));
+
+        zoomKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.bearclient.zoom", InputConstants.Type.KEYBOARD, InputConstants.KEY_C, category));
 
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
                 Identifier.fromNamespaceAndPath(MOD_ID, "hud"), HudRenderer::extract);
@@ -54,6 +58,8 @@ public class BearClient implements ClientModInitializer {
             }
             WorldMapData.tick(mc);
             RadarData.tick(mc);
+            Waypoints.tick(mc);
+            if (mc.gui.screen() instanceof WorldMapScreen map) map.tickUpdate();
             ModuleManager.tick(mc);
         });
 

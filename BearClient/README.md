@@ -12,11 +12,16 @@ Client-only means it works on vanilla and Fabric servers without anything instal
 | Key | Action |
 |---|---|
 | Right Shift | Bear Client module menu (rebindable in Controls) |
-| M | World map: drag = pan, scroll = zoom toward cursor, C = recenter, R = radar dots |
+| M | World map (drawn from one texture, so it stays smooth at any zoom) |
+| World map: drag / scroll | pan / zoom toward the cursor |
+| World map: Tab | entity legend + name labels for every dot (animals, mobs, players) |
+| World map: B / Delete | add a waypoint at the cursor / remove the hovered one |
+| World map: G / R / C | chunk grid / radar dots / recenter |
 | H | Move HUD: drag any HUD element (snaps to edges / other elements), R = reset one, T = reset all |
+| C (hold) | Zoom module |
 | Menu: click a card | toggle that module |
-| Menu: Move HUD | drag FPS, coordinates, minimap, radar, keystrokes... anywhere (R resets one) |
 
+Waypoints are saved in `config/bearclient_waypoints.txt`; dying adds a "Death point" automatically.
 Settings are saved in `config/bearclient.properties`.
 
 ## Server rules

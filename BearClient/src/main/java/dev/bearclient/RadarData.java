@@ -32,6 +32,8 @@ public final class RadarData {
         }
     }
 
+    public static List<LivingEntity> all() { return ENTITIES; }
+
     public static int color(LivingEntity e) {
         return e instanceof Player ? 0xFFFFFFFF
                 : e instanceof Monster ? 0xFFFF4444
@@ -41,24 +43,43 @@ public final class RadarData {
     /**
      * Draws entity dots inside the rectangle (x, y, w, h). (bx0, bz0) is the world position of the rectangle's
      * top-left corner; each cell is bpc blocks wide and cellPx GUI pixels wide.
-     * @return the entity under the mouse (for a hover label), or null
+     * labelMode: 0 = none, 1 = player names only, 2 = every entity's name (Tab view on the world map).
+     * Shapes tell types apart even without color: diamond = player, square = hostile, plus = passive, dot = other.
+     * @return the entity under the mouse (for a hover tooltip), or null
      */
     public static LivingEntity drawDots(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h,
-                                        double bx0, double bz0, int bpc, int cellPx, boolean labels,
+                                        double bx0, double bz0, int bpc, int cellPx, int labelMode,
                                         int mouseX, int mouseY) {
         LivingEntity hovered = null;
-        int best = 7 * 7;
+        int best = 8 * 8, labels = 0;
         for (LivingEntity e : ENTITIES) {
             int sx = x + (int) ((e.getX() - bx0) / bpc * cellPx);
             int sy = y + (int) ((e.getZ() - bz0) / bpc * cellPx);
-            if (sx < x + 2 || sx >= x + w - 2 || sy < y + 2 || sy >= y + h - 2) continue;
+            if (sx < x + 3 || sx >= x + w - 3 || sy < y + 3 || sy >= y + h - 3) continue;
 
-            G.fill(g, sx - 2, sy - 2, sx + 3, sy + 3, 0xB0000000);
-            G.fill(g, sx - 1, sy - 1, sx + 2, sy + 2, color(e));
+            int c = color(e);
+            if (e instanceof Player) {
+                G.fill(g, sx - 3, sy - 1, sx + 4, sy + 2, 0xC0000000);
+                G.fill(g, sx - 1, sy - 3, sx + 2, sy + 4, 0xC0000000);
+                G.fill(g, sx - 2, sy, sx + 3, sy + 1, c);
+                G.fill(g, sx - 1, sy - 2, sx + 2, sy + 3, c);
+            } else if (e instanceof Monster) {
+                G.fill(g, sx - 3, sy - 3, sx + 4, sy + 4, 0xC0000000);
+                G.fill(g, sx - 2, sy - 2, sx + 3, sy + 3, c);
+            } else if (e instanceof AgeableMob) {
+                G.fill(g, sx - 3, sy - 1, sx + 4, sy + 2, 0xC0000000);
+                G.fill(g, sx - 1, sy - 3, sx + 2, sy + 4, 0xC0000000);
+                G.fill(g, sx - 2, sy, sx + 3, sy + 1, c);
+                G.fill(g, sx, sy - 2, sx + 1, sy + 3, c);
+            } else {
+                G.fill(g, sx - 2, sy - 2, sx + 3, sy + 3, 0xC0000000);
+                G.fill(g, sx - 1, sy - 1, sx + 2, sy + 2, c);
+            }
 
-            if (labels && e instanceof Player) {
+            if ((labelMode == 2 && labels < 70) || (labelMode == 1 && e instanceof Player)) {
+                labels++;
                 String name = e.getName().getString();
-                G.text(g, font, name, sx - font.width(name) / 2, sy - 12, 0xFFFFFFFF);
+                G.text(g, font, name, sx - font.width(name) / 2, sy - 13, e instanceof Player ? 0xFFFFFFFF : c);
             }
             int dx = sx - mouseX, dy = sy - mouseY;
             if (dx * dx + dy * dy < best) { best = dx * dx + dy * dy; hovered = e; }

@@ -98,6 +98,17 @@ public final class Modules {
         });
     }
 
+    @SuppressWarnings("unchecked")
+    static OptionInstance<Object> opt(Options o, String... names) {
+        for (String n : names) {
+            try {
+                Method m = Options.class.getMethod(n);
+                if (m.invoke(o) instanceof OptionInstance<?> oi) return (OptionInstance<Object>) oi;
+            } catch (ReflectiveOperationException | RuntimeException ignored) {}
+        }
+        return null;
+    }
+
     static final class TweakModule extends Module {
         private final Tweak<?>[] tweaks;
 
@@ -110,10 +121,10 @@ public final class Modules {
         @Override public void onDisable(Minecraft mc) { for (Tweak<?> t : tweaks) t.restore(mc.options); }
     }
 
-    private static void drawKey(GuiGraphicsExtractor g, Font f, String label, KeyMapping kb, int x, int y, int w) {
-        boolean on = kb.isDown();
-        G.fill(g, x, y, x + w, y + 20, on ? 0xC0FFFFFF : 0x90000000);
-        G.centered(g, f, label, x + w / 2, y + 6, on ? 0xFF000000 : 0xFFFFFFFF);
+    private static void drawKey(GuiGraphicsExtractor g, Font f, String label, float level, int x, int y, int w) {
+        G.fill(g, x, y, x + w, y + 20, G.lerp(0x90000000, 0xE6FFFFFF, level));
+        G.outline(g, x, y, x + w, y + 20, G.lerp(0x40FFFFFF, 0xFFFFFFFF, level));
+        G.centered(g, f, label, x + w / 2, y + 6, G.lerp(0xFFFFFFFF, 0xFF000000, level));
     }
 
     static void registerAll() {
@@ -276,19 +287,26 @@ public final class Modules {
             }
         }.at(Corner.BOTTOM_RIGHT));
 
-        add(new Module("Keystrokes", Category.CUSTOMIZATION, "WASD and space display.") {
+        add(new Module("Keystrokes", Category.CUSTOMIZATION, "WASD, space and mouse buttons with a smooth press animation.") {
+            private final float[] lvl = new float[7];
+
+            private void step(int i, KeyMapping kb) { lvl[i] += ((kb.isDown() ? 1f : 0f) - lvl[i]) * 0.4f; }
+
             @Override public void renderOverlay(GuiGraphicsExtractor g, Minecraft mc, int w, int h) {
                 Font f = mc.font;
                 int x = placed ? Mth.clamp(px, 0, Math.max(0, w - 64)) : 6;
                 int y = placed ? Mth.clamp(py, 0, Math.max(0, h - 86)) : h / 2 - 30;
                 remember(x, y, 64, 86);
-                drawKey(g, f, "W", mc.options.keyUp, x + 22, y, 20);
-                drawKey(g, f, "A", mc.options.keyLeft, x, y + 22, 20);
-                drawKey(g, f, "S", mc.options.keyDown, x + 22, y + 22, 20);
-                drawKey(g, f, "D", mc.options.keyRight, x + 44, y + 22, 20);
-                drawKey(g, f, "SPACE", mc.options.keyJump, x, y + 44, 64);
-                drawKey(g, f, "LMB", mc.options.keyAttack, x, y + 66, 31);
-                drawKey(g, f, "RMB", mc.options.keyUse, x + 33, y + 66, 31);
+                step(0, mc.options.keyUp); step(1, mc.options.keyLeft); step(2, mc.options.keyDown);
+                step(3, mc.options.keyRight); step(4, mc.options.keyJump);
+                step(5, mc.options.keyAttack); step(6, mc.options.keyUse);
+                drawKey(g, f, "W", lvl[0], x + 22, y, 20);
+                drawKey(g, f, "A", lvl[1], x, y + 22, 20);
+                drawKey(g, f, "S", lvl[2], x + 22, y + 22, 20);
+                drawKey(g, f, "D", lvl[3], x + 44, y + 22, 20);
+                drawKey(g, f, "SPACE", lvl[4], x, y + 44, 64);
+                drawKey(g, f, "LMB", lvl[5], x, y + 66, 31);
+                drawKey(g, f, "RMB", lvl[6], x + 33, y + 66, 31);
             }
         }.movable());
 
@@ -311,6 +329,36 @@ public final class Modules {
             }
         }.movable());
 
+        add(new Module("Zoom", Category.CUSTOMIZATION, "Hold the Zoom key (C) to zoom in smoothly; release to zoom back out.") {
+            private Integer saved;
+            private float cur;
+
+            @Override public void onTick(Minecraft mc) {
+                OptionInstance<Object> fov = opt(mc.options, "fov");
+                if (fov == null) return;
+                boolean held = BearClient.zoomKey != null && BearClient.zoomKey.isDown() && mc.gui.screen() == null;
+                float target;
+                if (held) {
+                    if (saved == null && fov.get() instanceof Integer i) { saved = i; cur = i; }
+                    if (saved == null) return;
+                    target = 30f;
+                } else if (saved != null) {
+                    target = saved;
+                } else {
+                    return;
+                }
+                cur += (target - cur) * 0.4f;
+                if (!held && Math.abs(cur - saved) < 0.7f) { fov.set(saved); saved = null; return; }
+                fov.set((int) Math.round(cur));
+            }
+
+            @Override public void onDisable(Minecraft mc) {
+                OptionInstance<Object> fov = opt(mc.options, "fov");
+                if (fov != null && saved != null) fov.set(saved);
+                saved = null;
+            }
+        });
+
         ModuleManager.rainbow = new Module("Rainbow Accent", Category.CUSTOMIZATION,
                 "Animates the HUD accent color through the rainbow.") {};
         add(ModuleManager.rainbow);
@@ -320,34 +368,48 @@ public final class Modules {
         add(ModuleManager.safeMode);
 
         // ===================== OVERLAY =====================
-        add(new Module("Minimap", Category.OVERLAY, "Top-down map of explored terrain. Press M for the full world map.") {
-            private final MapRenderer map = new MapRenderer();
+        add(new Module("Minimap", Category.OVERLAY, "Smooth top-down map with radar dots and waypoints. Press M for the full world map.") {
+            private final MapTexture tex = new MapTexture("minimap", 160, 160);
+            private final MapRenderer fallback = new MapRenderer();
+            private final int n = 96; // every block of a 96 x 96 area
+            private String coords = "";
+
+            @Override public void onTick(Minecraft mc) {
+                if (mc.player == null || ModuleManager.safe()) return;
+                tex.update(mc.player.getX(), mc.player.getZ(), n, n, 1, 20, false);
+                if (mc.player.tickCount % 5 == 0) coords = mc.player.getBlockX() + ", " + mc.player.getBlockZ();
+            }
 
             @Override public void renderOverlay(GuiGraphicsExtractor g, Minecraft mc, int w, int h) {
                 if (ModuleManager.safe()) return;
-                int cols = 96, rows = 96, cell = 1, bpc = 1; // every block is sampled
-                int x = posX(w, cols), y = posY(h, rows);
-                remember(x, y, cols, rows);
+                int x = posX(w, n), y = posY(h, n);
+                remember(x, y, n, n + 13);
                 int accent = BearClient.accent();
+                double ppx = mc.player.getX(), ppz = mc.player.getZ();
 
-                G.fill(g, x - 2, y - 2, x + cols + 2, y + rows + 2, accent);
-                G.fill(g, x, y, x + cols, y + rows, 0xFF0B0D14);
-                map.draw(g, x, y, cols, rows, cell, mc.player.getX(), mc.player.getZ(), bpc);
+                G.fill(g, x - 2, y - 2, x + n + 2, y + n + 2, G.lerp(accent, 0xFF000000, 0.35f));
+                G.fill(g, x - 1, y - 1, x + n + 1, y + n + 1, 0xFF05060A);
+                if (!tex.draw(g, x, y, n, n, 1, ppx, ppz, 1)) fallback.draw(g, x, y, n, n, 1, ppx, ppz, 1);
+                G.gradient(g, x, y, x + n, y + 10, 0x90000000, 0x00000000);
+                G.gradient(g, x, y + n - 10, x + n, y + n, 0x00000000, 0x90000000);
 
-                if (ModuleManager.radarOn()) {
-                    double bx0 = Math.floor(mc.player.getX()) - (cols / 2) * bpc;
-                    double bz0 = Math.floor(mc.player.getZ()) - (rows / 2) * bpc;
-                    RadarData.drawDots(g, mc.font, x, y, cols, rows, bx0, bz0, bpc, cell, false, -1000, -1000);
+                double bx0 = ppx - n / 2.0, bz0 = ppz - n / 2.0;
+                for (Waypoints.Waypoint wp : Waypoints.here(mc)) {
+                    int sx = x + (int) (wp.x + 0.5 - bx0), sy = y + (int) (wp.z + 0.5 - bz0);
+                    if (sx < x + 3 || sx >= x + n - 3 || sy < y + 3 || sy >= y + n - 3) continue;
+                    G.fill(g, sx - 2, sy - 2, sx + 3, sy + 3, 0xFF000000);
+                    G.fill(g, sx - 1, sy - 1, sx + 2, sy + 2, wp.color);
                 }
+                if (ModuleManager.radarOn()) RadarData.drawDots(g, mc.font, x, y, n, n, bx0, bz0, 1, 1, 0, -1000, -1000);
 
-                // player marker (north is up): center dot + a short pointer in the facing direction
-                int px = x + cols / 2, py = y + rows / 2;
+                int px2 = x + n / 2, py2 = y + n / 2;
                 double yaw = Math.toRadians(mc.player.getYRot());
-                int tx = px + (int) (-Math.sin(yaw) * 7), ty = py + (int) (Math.cos(yaw) * 7);
-                G.fill(g, px - 2, py - 2, px + 3, py + 3, 0xFF000000);
-                G.fill(g, px - 1, py - 1, px + 2, py + 2, 0xFFFFFFFF);
+                int tx = px2 + (int) (-Math.sin(yaw) * 7), ty = py2 + (int) (Math.cos(yaw) * 7);
+                G.fill(g, px2 - 2, py2 - 2, px2 + 3, py2 + 3, 0xFF000000);
+                G.fill(g, px2 - 1, py2 - 1, px2 + 2, py2 + 2, 0xFFFFFFFF);
                 G.fill(g, tx - 1, ty - 1, tx + 2, ty + 2, accent);
-                G.text(g, mc.font, "N", x + cols / 2 - 2, y + 2, 0xFFFFFFFF);
+                G.text(g, mc.font, "N", x + n / 2 - 2, y + 2, 0xFFFFFFFF);
+                G.centered(g, mc.font, coords, x + n / 2, y + n + 4, 0xFFD0D4E4);
             }
         }.at(Corner.TOP_RIGHT));
 

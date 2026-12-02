@@ -19,6 +19,8 @@ public abstract class Module {
     public boolean placed;           // true once the player dragged it somewhere
     public int px, py;               // placed position, GUI pixels
     public int rx, ry, rw, rh;       // rectangle drawn last frame (used by the editor)
+    public int textW, textH;         // size of the current text lines (cached, not recomputed every frame)
+    public float anim;               // 0..1 on/off animation used by the menu
     /** Text shown in the HUD panel. Rebuilt every few ticks (not every frame) to avoid garbage. */
     public List<String> lines = List.of();
 
@@ -54,6 +56,16 @@ public abstract class Module {
 
     public void remember(int x, int y, int w, int h) { rx = x; ry = y; rw = w; rh = h; }
 
+    /** Sets the HUD text and caches its pixel size so rendering doesn't measure strings every frame. */
+    public void setLines(List<String> newLines) {
+        lines = newLines;
+        int w = 0;
+        var font = Minecraft.getInstance().font;
+        if (font != null) for (String s : newLines) w = Math.max(w, font.width(s));
+        textW = w;
+        textH = newLines.size() * 10;
+    }
+
     public boolean isEnabled() { return enabled; }
 
     public void toggle() { setEnabled(!enabled); }
@@ -62,7 +74,7 @@ public abstract class Module {
         if (value == enabled) return;
         enabled = value;
         Minecraft mc = Minecraft.getInstance();
-        if (value) onEnable(mc); else { onDisable(mc); lines = List.of(); }
+        if (value) onEnable(mc); else { onDisable(mc); setLines(List.of()); }
     }
 
     public String key() { return name.replace(' ', '_'); }

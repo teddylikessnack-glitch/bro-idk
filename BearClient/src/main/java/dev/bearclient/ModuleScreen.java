@@ -92,7 +92,7 @@ public class ModuleScreen extends Screen {
         // frame + header
         G.fill(g, px - 1, py - 1, px + pw + 1, py + ph + 1, BORDER);
         G.fill(g, px, py, px + pw, py + ph, PANEL);
-        G.fill(g, px, py, px + pw, py + HEADER_H - 1, 0xFF101016);
+        G.gradient(g, px, py, px + pw, py + HEADER_H - 1, 0xFF1D1D29, 0xFF101016);
         G.fill(g, px, py + HEADER_H - 1, px + pw, py + HEADER_H, BORDER);
         G.text(g, font, Component.literal("BEAR CLIENT").withStyle(ChatFormatting.BOLD), px + 10, py + 8, accent);
 
@@ -112,8 +112,13 @@ public class ModuleScreen extends Screen {
             List<Module> list = ModuleManager.in(CATS[i]);
             int enabled = 0;
             for (Module m : list) if (m.isEnabled()) enabled++;
-            G.text(g, font, CATS[i].label, px + 10, ty + 6, sel ? accent : 0xFFC4C8D8);
-            G.text(g, font, enabled + " / " + list.size() + " on", px + 10, ty + 17, 0xFF6F748A);
+            if (sel) {
+                G.fill(g, px, ty, px + 3, ty + TAB_H, accent);
+                G.gradient(g, px + 3, ty, px + SIDE_W, ty + TAB_H, 0x30000000 | (accent & 0xFFFFFF), 0x00000000 | (accent & 0xFFFFFF));
+            }
+            Icons.draw(g, CATS[i], px + 12, ty + 10, sel ? accent : 0xFF7C8196);
+            G.text(g, font, CATS[i].label, px + 28, ty + 6, sel ? accent : 0xFFC4C8D8);
+            G.text(g, font, enabled + " / " + list.size() + " on", px + 28, ty + 17, 0xFF6F748A);
         }
 
         // sidebar: actions (in-game only)
@@ -144,9 +149,12 @@ public class ModuleScreen extends Screen {
 
     private void drawCard(GuiGraphicsExtractor g, Module m, int x, int y, boolean hov) {
         boolean enabled = m.isEnabled();
-        int bg = enabled ? (hov ? 0xFF2B3A30 : 0xFF223028) : (hov ? 0xFF272733 : 0xFF1C1C25);
+        m.anim += ((enabled ? 1f : 0f) - m.anim) * 0.3f; // smooth on/off transition
+        int bg = G.lerp(hov ? 0xFF272733 : 0xFF1C1C25, hov ? 0xFF2B3A30 : 0xFF223028, m.anim);
         G.fill(g, x, y, x + cardW, y + CARD_H, bg);
+        if (m.anim > 0.04f) G.gradient(g, x, y + CARD_H - 12, x + cardW, y + CARD_H, 0x003FA564, (((int) (0x40 * m.anim)) << 24) | 0x3FA564);
         G.text(g, font, m.name, x + 8, y + 7, 0xFFFFFFFF);
+        if (m.movable) G.text(g, font, "HUD", x + cardW - 8 - font.width("HUD"), y + CARD_H - 12, 0xFF565A6C);
 
         int descW = cardW - 16;
         List<String> desc = wrap(m.description, descW, 3);
@@ -154,8 +162,8 @@ public class ModuleScreen extends Screen {
 
         // switch
         int sx = x + cardW - 8 - 24, sy = y + 6;
-        G.fill(g, sx, sy, sx + 24, sy + 12, enabled ? 0xFF3FA564 : 0xFF3A3A48);
-        int kx = enabled ? sx + 13 : sx + 1;
+        G.fill(g, sx, sy, sx + 24, sy + 12, G.lerp(0xFF3A3A48, 0xFF3FA564, m.anim));
+        int kx = sx + 1 + (int) (12 * m.anim);
         G.fill(g, kx, sy + 1, kx + 10, sy + 11, 0xFFFFFFFF);
     }
 

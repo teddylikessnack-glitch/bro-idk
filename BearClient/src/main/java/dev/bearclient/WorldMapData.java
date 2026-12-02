@@ -23,7 +23,7 @@ import java.util.Map;
  */
 public final class WorldMapData {
     private static final int SCAN_RADIUS = 16;       // chunks around the player
-    private static final int NEW_PER_TICK = 6;       // newly seen chunks scanned per tick (fast first fill)
+    private static final long BUDGET_NANOS = 1_500_000L; // max ~1.5 ms of scanning per tick, never a stutter
     private static final int REFRESH_PER_TICK = 1;   // re-scans per tick (picks up building / digging)
     private static final int NEAR_REFRESH = 200;     // ticks between re-scans of chunks within 8 chunks
     private static final int FAR_REFRESH = 1200;
@@ -81,25 +81,24 @@ public final class WorldMapData {
         ticks++;
 
         int pcx = p.getBlockX() >> 4, pcz = p.getBlockZ() >> 4;
-        int fresh = NEW_PER_TICK, refresh = REFRESH_PER_TICK;
+        long deadline = System.nanoTime() + BUDGET_NANOS;
+        int refresh = REFRESH_PER_TICK;
         for (int[] o : OFFSETS) {
-            if (fresh == 0 && refresh == 0) break;
             int cx = pcx + o[0], cz = pcz + o[1];
             long k = key(cx, cz);
             Chunk c = chunks.get(k);
             boolean isNew = c == null;
-            if (isNew) {
-                if (fresh == 0) continue;
-            } else {
+            if (!isNew) {
                 int limit = o[0] * o[0] + o[1] * o[1] <= 64 ? NEAR_REFRESH : FAR_REFRESH;
                 if (ticks - c.lastScan < limit || refresh == 0) continue;
             }
             LevelChunk lc = level.getChunkSource().getChunkNow(cx, cz);
             if (lc == null) continue;
-            if (isNew) { c = new Chunk(); chunks.put(k, c); fresh--; } else refresh--;
-            scan(level, lc, c, p.getBlockY());
+            if (isNew) { c = new Chunk(); chunks.put(k, c); } else refresh--;
+            boolean changed = scan(level, lc, c, p.getBlockY());
             c.lastScan = ticks;
-            version++;
+            if (changed) version++;                       // unchanged re-scans don't trigger texture rebuilds
+            if (System.nanoTime() > deadline) break;      // spread work across ticks
         }
 
         if (ticks % 400 == 0 && chunks.size() > MAX_CHUNKS) {
@@ -117,12 +116,15 @@ public final class WorldMapData {
         return n == null ? fallback : n.getHeight(Heightmap.Types.WORLD_SURFACE, wx & 15, wz & 15) - 1;
     }
 
-    private static void scan(ClientLevel level, LevelChunk lc, Chunk out, int playerY) {
+    private static final int[] SCRATCH = new int[256], HEIGHTS = new int[256];
+
+    /** @return true if the chunk's colors changed. */
+    private static boolean scan(ClientLevel level, LevelChunk lc, Chunk out, int playerY) {
         int minY = level.getMinY();
         boolean ceiling = level.dimensionType().hasCeiling(); // Nether: slice at the player's height
         int baseX = lc.getPos().getMinBlockX(), baseZ = lc.getPos().getMinBlockZ();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        int[] heights = new int[256];
+        int[] heights = HEIGHTS;
 
         for (int z = 0; z < 16; z++) {
             for (int x = 0; x < 16; x++) {
@@ -139,13 +141,13 @@ public final class WorldMapData {
                 heights[idx] = y;
 
                 BlockState state = lc.getBlockState(pos.set(wx, y, wz));
-                if (state.isAir()) { out.colors[idx] = 0; continue; }
+                if (state.isAir()) { SCRATCH[idx] = 0; continue; }
 
                 if (state.getFluidState().is(FluidTags.WATER)) {
                     int depth = 0;
                     while (depth < 14 && y - depth - 1 > minY
                             && lc.getBlockState(pos.set(wx, y - depth - 1, wz)).getFluidState().is(FluidTags.WATER)) depth++;
-                    out.colors[idx] = shade(MapColor.WATER.col, Math.max(0.45f, 1f - depth * 0.045f));
+                    SCRATCH[idx] = shade(MapColor.WATER.col, Math.max(0.45f, 1f - depth * 0.045f));
                     continue;
                 }
 
@@ -160,9 +162,12 @@ public final class WorldMapData {
                 else if (ceiling) ref = y;
                 else ref = neighborHeight(level, wx - 1, wz - 1, y);
                 float f = 1f + Mth.clamp(y - ref, -3, 3) * 0.08f;
-                out.colors[idx] = shade(rgb, f);
+                SCRATCH[idx] = shade(rgb, f);
             }
         }
+        if (java.util.Arrays.equals(SCRATCH, out.colors)) return false;
+        System.arraycopy(SCRATCH, 0, out.colors, 0, 256);
+        return true;
     }
 
     private static int shade(int rgb, float f) {

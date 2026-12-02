@@ -36,6 +36,15 @@ final class G {
         g.fill(x1, y1, x2, y2, argb);
     }
 
+    static int lerp(int a, int b, float t) {
+        t = Math.max(0f, Math.min(1f, t));
+        int aa = (int) (((a >>> 24) & 255) + (((b >>> 24) & 255) - ((a >>> 24) & 255)) * t);
+        int rr = (int) (((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * t);
+        int gg = (int) (((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * t);
+        int bb = (int) ((a & 255) + ((b & 255) - (a & 255)) * t);
+        return (aa << 24) | (rr << 16) | (gg << 8) | bb;
+    }
+
     static void outline(GuiGraphicsExtractor g, int x1, int y1, int x2, int y2, int argb) {
         g.fill(x1, y1, x2, y1 + 1, argb);
         g.fill(x1, y2 - 1, x2, y2, argb);
