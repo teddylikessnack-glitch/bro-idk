@@ -1,0 +1,107 @@
+name: app
+
+# Builds the Bear Client mod, then packages the desktop installer/launcher app for Windows, macOS and Linux
+# (each with its own bundled Java runtime, so users don't need Java installed).
+# Put this file in .github/workflows/ at the ROOT of your repository.
+
+on:
+  push:
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mod:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.1'
+
+      - name: Build the mod
+        shell: bash
+        run: |
+          DIR=$(dirname "$(find . -name settings.gradle -not -path './.git/*' | head -n1)")
+          echo "Building in: $DIR"
+          cd "$DIR"
+          gradle build --stacktrace
+          rm -f build/libs/*-sources.jar
+          mkdir -p "$GITHUB_WORKSPACE/_out"
+          cp build/libs/bearclient-*.jar "$GITHUB_WORKSPACE/_out/bearclient.jar"
+          cd "$GITHUB_WORKSPACE" && echo "$DIR" > _out/dir.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mod-jar
+          path: _out/
+
+  app:
+    needs: mod
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,  label: linux,   icon: bear.png }
+          - { os: windows-latest, label: windows, icon: bear.ico }
+          - { os: macos-latest,   label: macos,   icon: bear.icns }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: mod-jar
+          path: _out
+
+      - name: Build and package the app
+        run: |
+          DIR=$(cat _out/dir.txt)
+          APP="$DIR/app"
+          mkdir -p build/classes build/lib build/dist
+          cp _out/bearclient.jar "$APP/resources/bearclient.jar"
+          javac --release 17 -d build/classes $(find "$APP/src" -name '*.java')
+          cp "$APP"/resources/* build/classes/
+          jar --create --file build/lib/launcher.jar --main-class dev.bearclient.launcher.BearLauncher -C build/classes .
+          jpackage --type app-image --name "Bear Client" \
+            --input build/lib --main-jar launcher.jar --main-class dev.bearclient.launcher.BearLauncher \
+            --icon "$APP/icons/${{ matrix.icon }}" --app-version 1.0.0 --vendor "Bear Client" \
+            --description "Bear Client installer and launcher" \
+            --add-modules java.base,java.desktop,java.logging,java.net.http,java.naming,java.prefs \
+            --dest build/dist
+
+      - name: Zip (Linux / macOS)
+        if: runner.os != 'Windows'
+        run: cd build/dist && zip -r -y "$GITHUB_WORKSPACE/BearClient-${{ matrix.label }}.zip" .
+
+      - name: Zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path "build/dist/*" -DestinationPath "BearClient-windows.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BearClient-${{ matrix.label }}
+          path: BearClient-${{ matrix.label }}.zip
+
+      - name: Attach to the GitHub release (tags like v1.6.0)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: BearClient-${{ matrix.label }}.zip
