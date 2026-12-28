@@ -74,11 +74,11 @@ jobs:
       - name: Generate the icons and the Basic Textures pack
         run: |
           python -m pip install --quiet pillow
-          python BearClient/tools/gen_assets.py BearClient/app
+          python tools/gen_assets.py app
 
       - name: Build and package the app
         run: |
-          APP=BearClient/app
+          APP=app
           mkdir -p build/classes build/lib build/dist
           cp _out/bearclient.jar "$APP/resources/bearclient.jar"
           javac --release 17 -d build/classes $(find "$APP/src" -name '*.java')
@@ -112,7 +112,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: BearBasicTextures
-          path: BearClient/app/resources/BearBasicTextures.zip
+          path: app/resources/BearBasicTextures.zip
 
       - name: Attach to the GitHub release (tags like v1.6.0)
         if: startsWith(github.ref, 'refs/tags/v')
