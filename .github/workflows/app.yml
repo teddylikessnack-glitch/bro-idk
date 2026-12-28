@@ -1,11 +1,12 @@
 name: app
 
-# Builds the Bear Client mod, then packages the desktop installer/launcher app for Windows, macOS and Linux
-# (each with its own bundled Java runtime, so users don't need Java installed).
-# Put this file in .github/workflows/ at the ROOT of your repository.
+# Builds the Bear Client mod, then packages the desktop installer/launcher app for Windows, macOS and Linux.
+# Each download bundles its own Java runtime, so users don't need Java installed.
+# Runs on every push to main, on version tags (v*), and from the Actions tab ("Run workflow").
 
 on:
   push:
+    branches: [ main ]
     tags: [ 'v*' ]
   workflow_dispatch:
 
@@ -25,19 +26,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.6.1'
+          gradle-version: current
 
       - name: Build the mod
-        shell: bash
+        working-directory: BearClient
         run: |
-          DIR=$(dirname "$(find . -name settings.gradle -not -path './.git/*' | head -n1)")
-          echo "Building in: $DIR"
-          cd "$DIR"
           gradle build --stacktrace
           rm -f build/libs/*-sources.jar
           mkdir -p "$GITHUB_WORKSPACE/_out"
           cp build/libs/bearclient-*.jar "$GITHUB_WORKSPACE/_out/bearclient.jar"
-          cd "$GITHUB_WORKSPACE" && echo "$DIR" > _out/dir.txt
 
       - uses: actions/upload-artifact@v4
         with:
@@ -65,26 +62,36 @@ jobs:
           distribution: temurin
           java-version: 25
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - uses: actions/download-artifact@v4
         with:
           name: mod-jar
           path: _out
 
+      - name: Generate the icons and the Basic Textures pack
+        run: |
+          python -m pip install --quiet pillow
+          python BearClient/tools/gen_assets.py BearClient/app
+
       - name: Build and package the app
         run: |
-          DIR=$(cat _out/dir.txt)
-          APP="$DIR/app"
+          APP=BearClient/app
           mkdir -p build/classes build/lib build/dist
           cp _out/bearclient.jar "$APP/resources/bearclient.jar"
           javac --release 17 -d build/classes $(find "$APP/src" -name '*.java')
           cp "$APP"/resources/* build/classes/
           jar --create --file build/lib/launcher.jar --main-class dev.bearclient.launcher.BearLauncher -C build/classes .
-          jpackage --type app-image --name "Bear Client" \
-            --input build/lib --main-jar launcher.jar --main-class dev.bearclient.launcher.BearLauncher \
-            --icon "$APP/icons/${{ matrix.icon }}" --app-version 1.0.0 --vendor "Bear Client" \
-            --description "Bear Client installer and launcher" \
-            --add-modules java.base,java.desktop,java.logging,java.net.http,java.naming,java.prefs \
-            --dest build/dist
+          pack() {
+            jpackage --type app-image --name "Bear Client" \
+              --input build/lib --main-jar launcher.jar --main-class dev.bearclient.launcher.BearLauncher \
+              --app-version 1.0.0 --vendor "Bear Client" --description "Bear Client installer and launcher" \
+              --add-modules java.base,java.desktop,java.logging,java.net.http,java.naming,java.prefs \
+              --dest build/dist "$@"
+          }
+          pack --icon "$APP/icons/${{ matrix.icon }}" || { echo "Icon step failed, retrying without an icon"; rm -rf build/dist; mkdir -p build/dist; pack; }
 
       - name: Zip (Linux / macOS)
         if: runner.os != 'Windows'
@@ -99,6 +106,13 @@ jobs:
         with:
           name: BearClient-${{ matrix.label }}
           path: BearClient-${{ matrix.label }}.zip
+
+      - name: Upload the Basic Textures pack
+        if: matrix.label == 'linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: BearBasicTextures
+          path: BearClient/app/resources/BearBasicTextures.zip
 
       - name: Attach to the GitHub release (tags like v1.6.0)
         if: startsWith(github.ref, 'refs/tags/v')
