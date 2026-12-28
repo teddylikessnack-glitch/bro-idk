@@ -14,12 +14,9 @@ jobs:
         with:
           gradle-version: current
       - name: Build
-        run: |
-          DIR=$(dirname "$(find . -name settings.gradle -not -path './.git/*' | head -n1)")
-          echo "Building in: $DIR"
-          cd "$DIR"
-          gradle build
+        working-directory: BearClient
+        run: gradle build
       - uses: actions/upload-artifact@v4
         with:
           name: myclient-jar
-          path: "**/build/libs/*.jar"
+          path: "BearClient/build/libs/*.jar"
